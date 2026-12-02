@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -60,13 +61,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument('--system', help='record this restic hostname and the completion time for drill reporting')
     args = parser.parse_args()
+    if args.system is not None and not args.system.strip():
+        parser.error('--system needs a nonblank name')
     try:
         issues = verify(args.root, json.loads(args.manifest.read_text(encoding="utf-8")))
     except (ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    print(json.dumps({"issues": issues}))
+    result = {"issues": issues}
+    if args.system is not None:
+        result.update(system=args.system, checked_at=datetime.now(timezone.utc).isoformat())
+    print(json.dumps(result))
     return int(bool(issues))
 
 

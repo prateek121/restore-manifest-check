@@ -1,0 +1,125 @@
+"""Compare expected backup systems with saved snapshot and restore evidence."""
+import argparse
+import json
+import re
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def timestamp(value):
+    """Read restic's RFC 3339 timestamps, including nanosecond fractions."""
+    pattern = r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)"
+    match = re.fullmatch(pattern, value) if isinstance(value, str) else None
+    if not match:
+        raise ValueError("expected a timestamp with a timezone")
+    whole, fraction, offset = match.groups()
+    micros = ((fraction or "") + "000000")[:6]
+    return datetime.fromisoformat(whole + "." + micros + offset.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def latest(records, expected, name_field, time_field, as_of):
+    if not isinstance(records, list):
+        raise ValueError("expected an array of evidence records")
+    selected = {}
+    for record in records:
+        if not isinstance(record, dict) or not isinstance(record.get(name_field), str):
+            raise ValueError("invalid system name in evidence")
+        name = record[name_field]
+        if name not in expected:
+            continue
+        when = timestamp(record.get(time_field))
+        if when.date() > as_of:
+            continue
+        if name not in selected or when > selected[name][0]:
+            selected[name] = (when, record)
+        elif when == selected[name][0] and time_field == "checked_at" and record != selected[name][1]:
+            raise ValueError("conflicting restore results at the same time for " + name)
+    return selected
+
+
+def build_report(systems, snapshots, checks, as_of):
+    if not isinstance(systems, list) or not systems:
+        raise ValueError("expected at least one system")
+    policies = {}
+    for system in systems:
+        if not isinstance(system, dict):
+            raise ValueError("expected a system policy object")
+        name = system.get("system")
+        if not isinstance(name, str) or not name.strip() or name in policies:
+            raise ValueError("each expected system needs a unique name")
+        for key in ("snapshot_days", "restore_days"):
+            if type(system.get(key)) is not int or system[key] < 0:
+                raise ValueError(f"{key} must be a nonnegative integer")
+        policies[name] = system
+    for check in checks:
+        if not isinstance(check, dict) or not isinstance(check.get("issues"), list):
+            raise ValueError("invalid saved restore check: expected an issues array")
+    backups = latest(snapshots, policies, "hostname", "time", as_of)
+    restores = latest(checks, policies, "system", "checked_at", as_of)
+    rows = []
+    for name, policy in policies.items():
+        row = {"system": name, "flags": []}
+        for label, evidence, limit in (
+            ("snapshot", backups, policy["snapshot_days"]),
+            ("restore", restores, policy["restore_days"]),
+        ):
+            row[label + "_at"] = None
+            row[label + "_age_days"] = None
+            if name not in evidence:
+                row["flags"].append("missing_" + label)
+                continue
+            when, record = evidence[name]
+            age = (as_of - when.date()).days
+            row[label + "_at"] = when.isoformat()
+            row[label + "_age_days"] = age
+            if age > limit:
+                row["flags"].append("stale_" + label)
+            if label == "restore" and record["issues"]:
+                row["flags"].append("failed_restore")
+        rows.append(row)
+    return {"as_of": as_of.isoformat(), "systems": rows}
+
+
+def markdown(report):
+    lines = [
+        "## Backup drill report for " + report["as_of"],
+        "",
+        "| System | Latest snapshot (UTC) | Latest restore check (UTC) | Findings |",
+        "| --- | --- | --- | --- |",
+    ]
+    for row in report["systems"]:
+        # Percent encoding keeps arbitrary names inside one inert Markdown code span.
+        name = quote(row["system"], safe="", errors="surrogatepass")
+        snapshot = (row["snapshot_at"] or "Missing")[:10]
+        restore = (row["restore_at"] or "Missing")[:10]
+        flags = ", ".join(flag.replace("_", " ") for flag in row["flags"]) or "Healthy"
+        lines.append(f"| `{name}` | {snapshot} | {restore} | {flags} |")
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("systems", type=Path)
+    parser.add_argument("snapshots", type=Path)
+    parser.add_argument("checks", type=Path, nargs="*", help="one saved restore report per file")
+    parser.add_argument("--as-of", type=date.fromisoformat, default=datetime.now(timezone.utc).date())
+    parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    args = parser.parse_args()
+    try:
+        report = build_report(read_json(args.systems), read_json(args.snapshots),
+                              [read_json(path) for path in args.checks], args.as_of)
+    except (OSError, ValueError, OverflowError) as exc:
+        print(f"Invalid input: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2) if args.format == "json" else markdown(report))
+    return int(any(row["flags"] for row in report["systems"]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

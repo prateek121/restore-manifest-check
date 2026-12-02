@@ -11,3 +11,19 @@ For a file named `hello.txt` containing exactly the three bytes `abc`, the inven
 The JSON report lists missing, unreadable, unsafe or changed paths. Exit codes are 0 for a match, 1 for reported file issues and 2 for input errors. File reads reject symlinks, directory traversal and special files. Only listed file contents are checked. This does not authenticate the manifest, discover extra files, verify permissions, or establish application recoverability. Use a trusted, quiescent restore directory.
 
 Run the tests with `python3 -m unittest -v`.
+
+## Review a backup drill
+
+Keep an inventory of expected hostnames, even for hosts with no backup evidence. Each system has a maximum snapshot age and a maximum restore-check age in UTC calendar days. Capture a snapshot inventory from your configured repository with `restic snapshots --json > snapshots.json`. After a restore, record the hostname and completion time alongside the manifest check:
+
+    python3 tool.py ./restored inventory.json --system billing > billing-check.json
+
+Use the saved JSON files to prepare a report offline. This three-system example includes a healthy system, a freshly backed-up system with no recorded restore drill, and a host with no evidence:
+
+    python3 drill_report.py examples/drill/systems.json examples/drill/snapshots.json examples/drill/*-check.json --as-of 2026-04-10
+
+The default Markdown report can go directly into a drill record. Add `--format json` for timestamps, ages and machine-readable flags. Unusual hostname characters are percent-encoded in the Markdown table.
+
+Use the system names and age limits in `examples/drill/systems.json` as a template. Pass zero or more individual restore result files. The report compares each system's latest snapshot and latest dated check against its limits. Exit 0 means all expected systems satisfied both checks, 1 means at least one flag (expected for the example), and 2 means input errors. Missing evidence, stale snapshots, stale checks and failed checks produce separate flags. A successful check at the age limit is current. Records after the reference UTC date and records for other hostnames are excluded. Hostnames must match exactly.
+
+A saved check attests only to the listed files tested at that time. The operator supplies the hostname. Evidence is unsigned and a check is not bound to a particular snapshot ID. Preserve these files with your drill records. If only an older undated check is available, run the verifier again with `--system` to capture fresh evidence.
