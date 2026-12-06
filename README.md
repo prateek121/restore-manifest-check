@@ -49,3 +49,15 @@ The default Markdown report can go directly into a drill record. Add `--format j
 Use the system names and age limits in `examples/drill/systems.json` as a template. Pass zero or more individual restore result files. The report compares each system's latest snapshot and latest dated check against its limits. Exit 0 means all expected systems satisfied both checks, 1 means at least one flag (expected for the example), and 2 means input errors. Missing evidence, stale snapshots, stale checks and failed checks produce separate flags. A successful check at the age limit is current. Records after the reference UTC date and records for other hostnames are excluded. Hostnames must match exactly.
 
 A saved check attests only to the listed files tested at that time. The operator supplies the hostname. Evidence is unsigned and a check is not bound to a particular snapshot ID. Preserve these files with your drill records. If only an older undated check is available, run the verifier again with `--system` to capture fresh evidence.
+
+### Track a specific backup job on a shared host
+
+A daily log backup and a weekly database backup can share a hostname. To measure freshness for the database job, add an optional field to its system policy:
+
+```json
+{"system":"billing","snapshot_days":2,"restore_days":30,"required_snapshot_paths":["/srv/db","/etc/billing"]}
+```
+
+The report selects the latest snapshot listing every specified root together. Additional roots are allowed. Matching uses the exact strings from the restic snapshot export. A snapshot without path metadata cannot satisfy this policy. If no snapshot qualifies, the report flags `missing_snapshot`. Existing hostname-only policies continue to consider every snapshot on the host.
+
+These paths describe the roots recorded by restic. A matching root alone cannot establish file coverage, account for exclusions, or link a restore drill to that snapshot. Restore evidence is still tracked by hostname. For a one-off investigation, restic also supports filtering the snapshot listing by host and path. [Restic snapshot filters](https://restic.readthedocs.io/en/stable/045_working_with_repos.html)

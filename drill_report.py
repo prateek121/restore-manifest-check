@@ -23,6 +23,10 @@ def timestamp(value):
     return datetime.fromisoformat(whole + "." + micros + offset.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
+def path_list(value):
+    return isinstance(value, list) and all(isinstance(p, str) and p.strip() for p in value)
+
+
 def latest(records, expected, name_field, time_field, as_of):
     if not isinstance(records, list):
         raise ValueError("expected an array of evidence records")
@@ -36,6 +40,12 @@ def latest(records, expected, name_field, time_field, as_of):
         when = timestamp(record.get(time_field))
         if when.date() > as_of:
             continue
+        if name_field == "hostname" and "required_snapshot_paths" in expected[name]:
+            paths = record.get("paths", [])
+            if not path_list(paths):
+                raise ValueError("invalid snapshot paths for " + name)
+            if not set(expected[name]["required_snapshot_paths"]).issubset(paths):
+                continue
         if name not in selected or when > selected[name][0]:
             selected[name] = (when, record)
         elif when == selected[name][0] and time_field == "checked_at" and record != selected[name][1]:
@@ -56,6 +66,10 @@ def build_report(systems, snapshots, checks, as_of):
         for key in ("snapshot_days", "restore_days"):
             if type(system.get(key)) is not int or system[key] < 0:
                 raise ValueError(f"{key} must be a nonnegative integer")
+        if "required_snapshot_paths" in system:
+            required = system["required_snapshot_paths"]
+            if not path_list(required) or not required or len(set(required)) != len(required):
+                raise ValueError("required_snapshot_paths must contain distinct nonempty path strings")
         policies[name] = system
     for check in checks:
         if not isinstance(check, dict) or not isinstance(check.get("issues"), list):
@@ -65,6 +79,8 @@ def build_report(systems, snapshots, checks, as_of):
     rows = []
     for name, policy in policies.items():
         row = {"system": name, "flags": []}
+        if "required_snapshot_paths" in policy:
+            row["required_snapshot_paths"] = policy["required_snapshot_paths"]
         for label, evidence, limit in (
             ("snapshot", backups, policy["snapshot_days"]),
             ("restore", restores, policy["restore_days"]),
@@ -96,10 +112,16 @@ def markdown(report):
     for row in report["systems"]:
         # Percent encoding keeps arbitrary names inside one inert Markdown code span.
         name = quote(row["system"], safe="", errors="surrogatepass")
+        if "required_snapshot_paths" in row:
+            paths = ", ".join("`" + quote(p, safe="/", errors="surrogatepass") + "`"
+                              for p in row["required_snapshot_paths"])
+            name_cell = f"`{name}` ({paths})"
+        else:
+            name_cell = f"`{name}`"
         snapshot = (row["snapshot_at"] or "Missing")[:10]
         restore = (row["restore_at"] or "Missing")[:10]
         flags = ", ".join(flag.replace("_", " ") for flag in row["flags"]) or "Healthy"
-        lines.append(f"| `{name}` | {snapshot} | {restore} | {flags} |")
+        lines.append(f"| {name_cell} | {snapshot} | {restore} | {flags} |")
     return "\n".join(lines)
 
 
