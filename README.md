@@ -1,5 +1,27 @@
 # Restore Manifest Check
 
+The restic backup drill report shows which hosts have a recent snapshot and which have a verified restore. Status 1 flags the two hosts missing evidence.
+
+## Use in CI or automation
+
+From the repository root, run the bundled example:
+
+```sh
+python3 drill_report.py examples/drill/systems.json examples/drill/snapshots.json examples/drill/billing-check.json --as-of 2026-04-10
+```
+
+Expected result:
+
+## Backup drill report for 2026-04-10
+
+| System | Latest snapshot (UTC) | Latest restore check (UTC) | Findings |
+| --- | --- | --- | --- |
+| `billing` | 2026-04-09 | 2026-04-07 | Healthy |
+| `docs` | 2026-04-09 | Missing | missing restore |
+| `directory` | Missing | Missing | missing snapshot, missing restore |
+
+## Usage details
+
 During a restore drill, verify that the files you expected survived byte-for-byte. Supply a trusted SHA-256 inventory made before the restore and a local directory. Requires Python 3.9+ on Linux or macOS.
 
     python3 tool.py examples/restored examples/inventory.json
