@@ -66,13 +66,15 @@ def main():
     if args.system is not None and not args.system.strip():
         parser.error('--system needs a nonblank name')
     try:
-        issues = verify(args.root, json.loads(args.manifest.read_text(encoding="utf-8")))
+        manifest_bytes = args.manifest.read_bytes()
+        issues = verify(args.root, json.loads(manifest_bytes.decode("utf-8")))
     except (ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     result = {"issues": issues}
     if args.system is not None:
-        result.update(system=args.system, checked_at=datetime.now(timezone.utc).isoformat())
+        result.update(system=args.system, checked_at=datetime.now(timezone.utc).isoformat(),
+                      manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest())
     print(json.dumps(result))
     return int(bool(issues))
 

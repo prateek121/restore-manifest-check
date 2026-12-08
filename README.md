@@ -61,3 +61,7 @@ A daily log backup and a weekly database backup can share a hostname. To measure
 The report selects the latest snapshot listing every specified root together. Additional roots are allowed. Matching uses the exact strings from the restic snapshot export. A snapshot without path metadata cannot satisfy this policy. If no snapshot qualifies, the report flags `missing_snapshot`. Existing hostname-only policies continue to consider every snapshot on the host.
 
 These paths describe the roots recorded by restic. A matching root alone cannot establish file coverage, account for exclusions, or link a restore drill to that snapshot. Restore evidence is still tracked by hostname. For a one-off investigation, restic also supports filtering the snapshot listing by host and path. [Restic snapshot filters](https://restic.readthedocs.io/en/stable/045_working_with_repos.html)
+
+### Identify the manifest used in a drill
+
+A dated check (`tool.py ... --system billing`) includes `manifest_sha256`, the SHA-256 digest of the exact inventory file bytes used by the verifier. Compare this field with the digest of the trusted manifest for the drill before accepting its scope. Two successful checks on the same host can verify entirely different files. Reformatting the inventory changes its digest. Older reports lack this field. The drill summary still selects checks by hostname; the digest provides a manual cross-check and does not authenticate the report.
