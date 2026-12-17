@@ -1,18 +1,18 @@
 # Restore Manifest Check
 
-The restic backup drill report shows which hosts have a recent snapshot and which have a verified restore. Status 1 flags the two hosts missing evidence.
+Which hosts have a recent restic snapshot but no recorded restore test? Compare your expected hosts with snapshot dates and SHA-256 file checks. Get a Markdown report for a drill review or JSON for CI.
 
-## Use in CI or automation
+## Try the sample offline
 
-From the repository root, run the bundled example:
+Requires Python 3.9+ on Linux or macOS. The sample uses synthetic files and needs no restic installation or backup credentials. [Download the source ZIP](https://github.com/prateek121/restore-manifest-check/archive/refs/heads/main.zip) or clone this repository, then run from its root.
 
 ```sh
 python3 drill_report.py examples/drill/systems.json examples/drill/snapshots.json examples/drill/billing-check.json --as-of 2026-04-10
 ```
 
-Expected result:
+**Exit 1 is expected.** The snapshot for `docs` is current, but its restore check is missing. The third host, `directory`, has neither record.
 
-## Backup drill report for 2026-04-10
+### Backup drill report for 2026-04-10
 
 | System | Latest snapshot (UTC) | Latest restore check (UTC) | Findings |
 | --- | --- | --- | --- |
@@ -20,7 +20,9 @@ Expected result:
 | `docs` | 2026-04-09 | Missing | missing restore |
 | `directory` | Missing | Missing | missing snapshot, missing restore |
 
-## Usage details
+[Use your own restic export](#review-a-backup-drill) · [Check a specific backup job](#track-a-specific-backup-job-on-a-shared-host)
+
+## Verify restored files
 
 During a restore drill, verify that the files you expected survived byte-for-byte. Supply a trusted SHA-256 inventory made before the restore and a local directory. Requires Python 3.9+ on Linux or macOS.
 
