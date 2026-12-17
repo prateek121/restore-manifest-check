@@ -1,0 +1,47 @@
+name: restore-manifest-check
+description: Verify restored files against a SHA-256 manifest
+inputs:
+  root:
+    description: "Restored directory"
+    required: true
+  manifest:
+    description: "Trusted JSON manifest"
+    required: true
+  fail_on_findings:
+    description: "Fail when the tool returns findings"
+    default: "true"
+outputs:
+  status:
+    description: "0 for clean or 1 for findings"
+    value: ${{ steps.check.outputs.status }}
+  report:
+    description: "Path to the JSON report on this runner"
+    value: ${{ steps.check.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_MANIFEST: ${{ inputs.manifest }}
+        FAIL_ON_FINDINGS: ${{ inputs.fail_on_findings }}
+      run: |
+        set -eu
+        case "$FAIL_ON_FINDINGS" in
+          true|false) ;;
+          *) echo 'fail_on_findings must be true or false' >&2; exit 2 ;;
+        esac
+        report=$(mktemp "$RUNNER_TEMP/restore-manifest-check.XXXXXXXX")
+        status=0
+        python3 -I "$GITHUB_ACTION_PATH/tool.py" -- "$INPUT_ROOT" "$INPUT_MANIFEST" > "$report" || status=$?
+        if [[ "$status" -gt 1 || ! -s "$report" ]]; then
+          echo 'Check failed to produce a report' >&2
+          exit 2
+        fi
+        echo "status=$status" >> "$GITHUB_OUTPUT"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        echo "Check status $status (0 clean, 1 findings)"
+        if [[ "$FAIL_ON_FINDINGS" == true ]]; then
+          exit "$status"
+        fi

@@ -1,0 +1,34 @@
+name: CLI and action
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Exercise installed commands
+        run: |
+          python -m pip install .
+          restore-manifest-check --help
+          restore-drill-report --help
+          status=0
+          restore-manifest-check examples/restored examples/inventory.json > "$RUNNER_TEMP/cli.json" || status=$?
+          test "$status" = 0
+      - uses: ./
+        id: review
+        with:
+          root: "examples/restored"
+          manifest: "examples/inventory.json"
+      - name: Compare action and CLI
+        env:
+          REPORT: ${{ steps.review.outputs.report }}
+          STATUS: ${{ steps.review.outputs.status }}
+        run: |
+          test "$STATUS" = 0
+          cmp "$REPORT" "$RUNNER_TEMP/cli.json"

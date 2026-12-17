@@ -22,6 +22,46 @@ python3 drill_report.py examples/drill/systems.json examples/drill/snapshots.jso
 
 [Use your own restic export](#review-a-backup-drill) · [Check a specific backup job](#track-a-specific-backup-job-on-a-shared-host)
 
+## Install
+
+Run the following in a Python 3.9+ virtual environment on Linux or macOS.
+
+```bash
+python3 -m pip install "git+https://github.com/prateek121/restore-manifest-check.git@v1.0.0"
+restore-manifest-check --help
+```
+
+The wheel also provides `restore-drill-report` for restic exports. The action verifies files already restored on the runner.
+
+## GitHub Actions
+
+Save this as `.github/workflows/restore-manifest-check.yml`. Replace the example paths with files from your checkout.
+
+```yaml
+name: Verify restored files against a SHA-256 manifest
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: prateek121/restore-manifest-check@v1.0.0
+        id: review
+        with:
+          root: "examples/restored"
+          manifest: "examples/inventory.json"
+      - name: Read report
+        env:
+          REPORT: ${{ steps.review.outputs.report }}
+        run: python3 -m json.tool "$REPORT" > /dev/null
+```
+
+The action runs locally on the runner. Read `steps.review.outputs.report` in a later step in the same job for the JSON file path. Status `0` means clean and `1` means findings. Findings fail the step by default. Set `fail_on_findings: "false"` to continue and inspect `steps.review.outputs.status`. Invalid inputs still fail.
+
 ## Verify restored files
 
 During a restore drill, verify that the files you expected survived byte-for-byte. Supply a trusted SHA-256 inventory made before the restore and a local directory. Requires Python 3.9+ on Linux or macOS.
