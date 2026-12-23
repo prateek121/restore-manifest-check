@@ -6,20 +6,41 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
+      - name: Build, validate and install the wheel from the source archive
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+          python -m pip install dist/*.whl
       - name: Exercise installed commands
         run: |
-          python -m pip install .
           restore-manifest-check --help
           restore-drill-report --help
           status=0
           restore-manifest-check examples/restored examples/inventory.json > "$RUNNER_TEMP/cli.json" || status=$?
           test "$status" = 0
+      - name: Confirm the installed drill command finds missing evidence
+        working-directory: ${{ runner.temp }}
+        run: |
+          fixtures="$GITHUB_WORKSPACE/examples/drill"
+          status=0
+          restore-drill-report "$fixtures/systems.json" "$fixtures/snapshots.json" \
+            "$fixtures/billing-check.json" --as-of 2026-04-10 --format summary > drill.json || status=$?
+          test "$status" = 1
+          python - <<'PY'
+          import json
+          with open("drill.json") as report:
+              assert json.load(report) == {
+                  "as_of": "2026-04-10", "systems": 3, "healthy": 1,
+                  "findings": {"missing_restore": 2, "missing_snapshot": 1},
+              }
+          PY
       - uses: ./
         id: review
         with:

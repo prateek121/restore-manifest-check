@@ -1,0 +1,28 @@
+name: Publish to PyPI
+on: workflow_dispatch
+permissions: {}
+jobs:
+  pypi:
+    if: github.repository == 'prateek121/restore-manifest-check' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download and check the two release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          wheel="restore_manifest_check-$version-py3-none-any.whl"
+          source="restore_manifest_check-$version.tar.gz"
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
+            -p "$wheel" -p "$source" -p SHA256SUMS
+          sha256sum "$wheel" "$source" | diff -u SHA256SUMS -
+          mkdir dist
+          mv "$wheel" "$source" dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

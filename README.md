@@ -2,9 +2,31 @@
 
 Which hosts have a recent restic snapshot but no recorded restore test? Compare your expected hosts with snapshot dates and SHA-256 file checks. Get a Markdown report for a drill review or JSON for CI.
 
+## Install
+
+Install from [PyPI](https://pypi.org/project/restore-manifest-check/) in a Python 3.9+ virtual environment on Linux or macOS.
+
+```bash
+python3 -m pip install restore-manifest-check
+restore-manifest-check --help
+restore-drill-report --help
+```
+
+To try the installed drill command without a checkout or credentials, run this example in a temporary directory. A recent backup with no restore evidence returns exit 1 and one `missing_restore` finding.
+
+```bash
+(
+  set -e
+  cd "$(mktemp -d)"
+  echo '[{"system":"docs","snapshot_days":2,"restore_days":7}]' > systems.json
+  echo '[{"hostname":"docs","time":"2026-04-09T06:00:00Z"}]' > snapshots.json
+  restore-drill-report systems.json snapshots.json --as-of 2026-04-10 --format summary
+)
+```
+
 ## Try the sample offline
 
-Requires Python 3.9+ on Linux or macOS. The sample uses synthetic files and needs no restic installation or backup credentials. [Download the source ZIP](https://github.com/prateek121/restore-manifest-check/archive/refs/heads/main.zip) or clone this repository, then run from its root.
+The sample uses synthetic files and needs no restic installation or backup credentials. [Download the source ZIP](https://github.com/prateek121/restore-manifest-check/archive/refs/heads/main.zip) or clone this repository, then run from its root.
 
 ```sh
 python3 drill_report.py examples/drill/systems.json examples/drill/snapshots.json examples/drill/billing-check.json --as-of 2026-04-10
@@ -22,16 +44,7 @@ python3 drill_report.py examples/drill/systems.json examples/drill/snapshots.jso
 
 [Use your own restic export](#review-a-backup-drill) · [Check a specific backup job](#track-a-specific-backup-job-on-a-shared-host)
 
-## Install
-
-Run the following in a Python 3.9+ virtual environment on Linux or macOS.
-
-```bash
-python3 -m pip install "git+https://github.com/prateek121/restore-manifest-check.git@v1.0.0"
-restore-manifest-check --help
-```
-
-The wheel also provides `restore-drill-report` for restic exports. The action verifies files already restored on the runner.
+Use `--format summary` for a counts-only CI report. The sample has one healthy system, two missing restore checks and one missing snapshot. A system can have more than one finding. For a separate check of snapshot freshness, see the [Backup Age Check example](https://github.com/prateek121/backup-age-check/tree/main/examples/drill).
 
 ## GitHub Actions
 
@@ -49,7 +62,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: prateek121/restore-manifest-check@v1.0.0
+      - uses: prateek121/restore-manifest-check@v1.1.0
         id: review
         with:
           root: "examples/restored"
@@ -106,4 +119,10 @@ These paths describe the roots recorded by restic. A matching root alone cannot 
 
 ### Identify the manifest used in a drill
 
-A dated check (`tool.py ... --system billing`) includes `manifest_sha256`, the SHA-256 digest of the exact inventory file bytes used by the verifier. Compare this field with the digest of the trusted manifest for the drill before accepting its scope. Two successful checks on the same host can verify entirely different files. Reformatting the inventory changes its digest. Older reports lack this field. The drill summary still selects checks by hostname; the digest provides a manual cross-check and does not authenticate the report.
+A dated check (`restore-manifest-check ./restored inventory.json --system billing`) includes `manifest_sha256`, the digest of the exact inventory file bytes. Two successful checks on one host can cover different files. To require a specific inventory, add `required_manifest_sha256` to the system policy. Replace the example digest below with the SHA-256 of an independently trusted manifest. Reformatting the inventory changes its digest.
+
+```json
+{"system":"billing","snapshot_days":2,"restore_days":30,"required_manifest_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+```
+
+The report uses the latest check matching both the host and digest. A newer check of another inventory cannot make an older drill current. If the only checks have a different digest or no digest, the report flags `missing_restore` and `unmatched_manifest`. A malformed digest is an input error. Policies without the new field keep matching by hostname. This comparison cannot authenticate a saved report or prove which snapshot was restored.
